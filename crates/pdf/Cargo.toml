@@ -28,6 +28,9 @@ rustc-hash = "2.1"
 ab_glyph_rasterizer = { version = "0.1.10", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 web-time = "1"
+# Counting what streams inflate to (budget.rs) and reading object streams of a broken file (repair.rs):
+# the inflater hayro-syntax already has.
+miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 
 # The worker's wire format (not in the web build, which has no worker process).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
@@ -36,5 +39,3 @@ serde_json = "1.0.154"
 [lints]
 workspace = true
 
-[dev-dependencies]
-miniz_oxide = "0.8.9"

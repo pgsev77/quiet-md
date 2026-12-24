@@ -11,11 +11,16 @@ pub fn flate(dict: &str, content: &[u8]) -> Obj { Stream(format!("{dict} /Filter
 
 /// The file: `objs[0]` is object 1, the catalog. `xref_stream` writes the cross-reference section as
 /// an (uncompressed) stream, as PDF 1.5 and later writers do.
-pub fn file(objs: &[Obj], xref_stream: bool) -> Vec<u8> {
+pub fn file(objs: &[Obj], xref_stream: bool) -> Vec<u8> { file_in(objs, xref_stream, &(0..objs.len()).collect::<Vec<_>>()) }
+
+/// `file` with the objects written in `order` (indices into `objs`): pdfTeX, Word and Chrome write
+/// the catalog and page tree last, so a download cut short loses them first.
+pub fn file_in(objs: &[Obj], xref_stream: bool, order: &[usize]) -> Vec<u8> {
     let mut b = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
-    let mut offs = Vec::new();
-    for (i, o) in objs.iter().enumerate() {
-        offs.push(b.len());
+    let mut offs = vec![0; objs.len()];
+    for &i in order {
+        let o = &objs[i];
+        offs[i] = b.len();
         match o {
             Plain(d) => b.extend(format!("{} 0 obj\n{d}\nendobj\n", i + 1).bytes()),
             Stream(d, s) => {
@@ -81,4 +86,25 @@ pub fn rotated() -> Vec<u8> {
 pub fn hello(xref_stream: bool) -> Vec<u8> {
     let c = b"BT /F1 24 Tf 72 700 Td (Hello Quiet world) Tj 0 -30 Td (Second line here) Tj ET";
     file(&doc(&[(c, A4), (b"BT /F1 12 Tf 72 700 Td (Page two) Tj ET", A4)], "/Font << /F1 3 0 R >>", vec![Plain(HELVETICA.into())], ""), xref_stream)
+}
+
+/// `n` zero bytes as a zlib stream, compressed a megabyte at a time: a bomb that is never held whole.
+pub fn zeros(n: usize) -> Vec<u8> {
+    use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params};
+    let mut c = CompressorOxide::new(create_comp_flags_from_zip_params(1, 15, 0));
+    let chunk = vec![0u8; 1 << 20];
+    let (mut out, mut buf, mut left) = (Vec::new(), vec![0u8; 1 << 16], n);
+    loop {
+        let take = left.min(chunk.len());
+        left -= take;
+        let flush = if left == 0 { TDEFLFlush::Finish } else { TDEFLFlush::None };
+        let mut input = &chunk[..take];
+        loop {
+            let (st, used, made) = compress(&mut c, input, &mut buf, flush);
+            out.extend_from_slice(&buf[..made]);
+            input = &input[used..];
+            if st == TDEFLStatus::Done { return out }
+            if flush == TDEFLFlush::None && input.is_empty() { break }
+        }
+    }
 }

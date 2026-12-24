@@ -270,6 +270,96 @@ fn hostile_files_in_process() {
     assert!(matches!(Document::open(looped, None, &Options::default()), Err(Error::Invalid(_))));
 }
 
+/// In process, what pages decompress to is counted before hayro decodes it; the worker doesn't.
+#[test]
+fn in_process_budget() {
+    let page = |contents: &str, res: &str| vec![Plain("<< /Type /Catalog /Pages 2 0 R >>".into()), Plain("<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into()),
+        Plain(format!("<< /Type /Page /Parent 2 0 R {A4} /Contents {contents} /Resources << {res} >> >>"))];
+    // A content stream of 280 MB of zeros (white space to a PDF reader), 280 kB in the file.
+    let mut objs = page("4 0 R", "");
+    objs.push(Stream("/Filter /FlateDecode".into(), zeros(280 << 20)));
+    let bomb = file(&objs, false);
+    let d = open(bomb.clone());
+    assert!(!d.isolated());
+    let t = Instant::now();
+    assert_eq!(d.render(&RenderRequest::page(0, 1.), None).err(), Some(Error::TooLarge));
+    assert_eq!(d.text(0).err(), Some(Error::TooLarge));
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    // The worker has its memory cap instead, and reads it.
+    let c = Client::open(worker(), bomb, None, Limits::default(), WorkerLimits::default()).unwrap();
+    assert!(c.isolated());
+    assert!(c.render(&RenderRequest::page(0, 0.5), None).is_ok());
+
+    // One 1 MB stream named 300 times in /Contents: hayro decodes it 300 times.
+    let mut objs = page(&format!("[{}]", "4 0 R ".repeat(300)), "");
+    objs.push(Stream("/Filter /FlateDecode".into(), zeros(1 << 20)));
+    assert_eq!(open(file(&objs, false)).render(&RenderRequest::page(0, 1.), None).err(), Some(Error::TooLarge));
+
+    // A real 8 × 8 JPEG (red8.jpg, made with sips) whose SOF is changed to say 65 000 × 65 000, its
+    // dictionary 10 × 10: hayro decodes it at the dictionary's size (it patches the SOF), so it
+    // costs nothing and draws like the untouched one.
+    let red = fixture("red8.jpg");
+    let sof = red.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+    let mut huge = red.clone();
+    huge[sof + 5..sof + 9].copy_from_slice(&[0xFD, 0xE8, 0xFD, 0xE8]);
+    for jpeg in [huge, red] {
+        let mut objs = page("5 0 R", "/XObject << /Im1 4 0 R >>");
+        objs.push(Stream("/Type /XObject /Subtype /Image /Width 10 /Height 10 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode".into(), jpeg));
+        objs.push(flate("", b"q 100 0 0 100 0 0 cm /Im1 Do Q 0 0 1 rg 300 300 50 50 re f"));
+        let b = open(file(&objs, false)).render(&RenderRequest::page(0, 1.), None).unwrap();
+        assert_eq!(b.skipped_images, 0);
+        assert!(blue(px(&b, 320, 842 - 320)), "the rest is drawn");
+        let p = px(&b, 50, 842 - 50);
+        assert!(p[0] > 150 && p[1] < 90, "red: {p:?}");
+    }
+
+    // A JPEG 2000 image that says 4 × 4 in its dictionary and 4 × 100 million in its codestream
+    // (the test file darkline fuzz-01-jpx-oom): left out before it is decoded, in a form too.
+    let mut jpx = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
+    for v in [4u32, 100_663_300, 0, 0, 4, 4, 0, 0] { jpx.extend(v.to_be_bytes()) }
+    jpx.extend([0, 1, 7, 1, 1, 0xFF, 0xD9]);
+    let im = "/Type /XObject /Subtype /Image /Width 4 /Height 4 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode";
+    for form in [false, true] {
+        let mut objs = page("5 0 R", if form { "/XObject << /Fm 6 0 R >>" } else { "/XObject << /Im1 4 0 R >>" });
+        objs.push(Stream(im.into(), jpx.clone()));
+        objs.push(flate("", if form { b"/Fm Do 0 0 1 rg 300 300 50 50 re f".as_slice() } else { b"q 100 0 0 100 0 0 cm /Im1 Do Q 0 0 1 rg 300 300 50 50 re f" }));
+        objs.push(flate("/Type /XObject /Subtype /Form /BBox [0 0 595 842] /Resources << /XObject << /Im1 4 0 R >> >>", b"q 100 0 0 100 0 0 cm /Im1 Do Q"));
+        let t = Instant::now();
+        let b = open(file(&objs, false)).render(&RenderRequest::page(0, 1.), None).unwrap();
+        assert_eq!(b.skipped_images, 1, "form {form}");
+        assert!(blue(px(&b, 320, 842 - 320)) && t.elapsed() < Duration::from_secs(1));
+    }
+
+    // An inline image that inflates to 280 MB: left out.
+    let mut c = b"BI /W 10 /H 10 /CS /G /BPC 8 /F /Fl ID ".to_vec();
+    c.extend(zeros(280 << 20));
+    c.extend(b" EI 0 0 1 rg 300 300 50 50 re f");
+    let mut objs = page("4 0 R", "");
+    objs.push(Stream(String::new(), c));
+    let b = open(file(&objs, false)).render(&RenderRequest::page(0, 1.), None).unwrap();
+    assert_eq!(b.skipped_images, 1);
+    assert!(blue(px(&b, 320, 842 - 320)));
+}
+
+#[test]
+fn layer_budget() {
+    // A form with a transparency group drawn 2500 times: each group is a layer in every wide tile of
+    // the canvas. An A4 page at 1× is 489 tiles (1.2 million in all, under the in-process 2
+    // million); at 2× four times that, refused; the worker's 6 million take it.
+    let mut c = "/Fm Do ".repeat(2500);
+    c += "0 0 1 rg 300 300 50 50 re f";
+    let objs = vec![Plain("<< /Type /Catalog /Pages 2 0 R >>".into()), Plain("<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into()),
+        Plain(format!("<< /Type /Page /Parent 2 0 R {A4} /Contents 4 0 R /Resources << /XObject << /Fm 5 0 R >> >> >>")),
+        flate("", c.as_bytes()),
+        flate("/Type /XObject /Subtype /Form /BBox [0 0 10 10] /Group << /S /Transparency >>", b"0 0 0 rg 0 0 1 1 re f")];
+    let f = file(&objs, false);
+    let d = open(f.clone());
+    assert!(d.render(&RenderRequest::page(0, 1.), None).is_ok());
+    assert_eq!(d.render(&RenderRequest::page(0, 2.), None).err(), Some(Error::TooComplex));
+    let c = Client::open(worker(), f, None, Limits::default(), WorkerLimits::default()).unwrap();
+    assert!(blue(px(&c.render(&RenderRequest::page(0, 2.), None).unwrap(), 640, 2 * (842 - 320))));
+}
+
 #[test]
 fn worker_process() {
     let lim = |memory, deadline| WorkerLimits { memory, deadline };

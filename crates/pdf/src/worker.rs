@@ -10,15 +10,98 @@
 
 use crate::{Annotation, Bitmap, Cancel, Document, Error, Fonts, Limits, Link, Options, OutlineItem, PageInfo, Reader, RenderRequest, TextPage};
 use serde::{Deserialize, Serialize};
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The argument the worker binary is started with.
 pub const ARG: &str = "--quiet-pdf-worker";
+
+/// Any binary can be the worker: install `Capped` as its global allocator and, first thing in
+/// `main`, hand over when started with `ARG`:
+///
+/// ```ignore
+/// #[global_allocator]
+/// static ALLOC: quiet_pdf::worker::Capped = quiet_pdf::worker::Capped;
+/// fn main() {
+///     if std::env::args().nth(1).as_deref() == Some(quiet_pdf::worker::ARG) { return quiet_pdf::worker::main(fonts) }
+///     …
+/// }
+/// ```
+///
+/// Without the argument nothing is capped: the allocator only counts.
+pub fn main(fonts: Fonts) {
+    let cap = std::env::var("QUIET_PDF_WORKER_MEMORY").ok().and_then(|v| v.parse().ok()).unwrap_or(1usize << 30);
+    CAP.store(cap, Ordering::Relaxed);
+    quiet();
+    serve(fonts);
+}
+
+/// A crash in the worker shows no dialog and leaves no report: the parent tells the caller.
+fn quiet() {
+    // The cap ends in abort(): leave at once instead, without a crash report (after PR 890).
+    #[cfg(unix)]
+    {
+        unsafe extern "C" { fn signal(sig: i32, handler: usize) -> usize; fn _exit(code: i32) -> !; }
+        extern "C" fn leave(_: i32) { unsafe { _exit(3) } }
+        const SIGABRT: i32 = 6;
+        unsafe { signal(SIGABRT, leave as extern "C" fn(i32) as usize); }
+    }
+    #[cfg(windows)]
+    {
+        // SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX (after PR 890 by vinhnt21).
+        unsafe extern "system" { fn SetErrorMode(mode: u32) -> u32; }
+        unsafe { SetErrorMode(0x0001 | 0x0002 | 0x8000); }
+    }
+}
+
+static USED: AtomicUsize = AtomicUsize::new(0);
+static CAP: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// The worker's allocator: counts every allocation and, in a worker (`main`), refuses past the cap
+/// (QUIET_PDF_WORKER_MEMORY bytes, 1 GiB when unset), which aborts the process; the parent reports
+/// `Error::OutOfMemory` and starts another. Everything allocated is counted, not just big blocks,
+/// so a file can't get past it in small pieces.
+pub struct Capped;
+
+impl Capped {
+    fn take(&self, n: usize) -> bool {
+        let before = USED.fetch_add(n, Ordering::Relaxed);
+        if before + n <= CAP.load(Ordering::Relaxed) { return true }
+        USED.fetch_sub(n, Ordering::Relaxed);
+        // Unbuffered and allocation-free, so it can't recurse; the parent looks for this line.
+        let _ = std::io::stderr().write_all(b"quiet-pdf-worker: memory cap\n");
+        false
+    }
+}
+
+// SAFETY: forwards to the system allocator; only counts, and refuses past the cap.
+unsafe impl GlobalAlloc for Capped {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        if !self.take(l.size()) { return std::ptr::null_mut() }
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        if !self.take(l.size()) { return std::ptr::null_mut() }
+        unsafe { System.alloc_zeroed(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        USED.fetch_sub(l.size(), Ordering::Relaxed);
+        unsafe { System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        if new > l.size() && !self.take(new - l.size()) { return std::ptr::null_mut() }
+        let q = unsafe { System.realloc(p, l, new) };
+        if q.is_null() { if new > l.size() { USED.fetch_sub(new - l.size(), Ordering::Relaxed); } }
+        else if new < l.size() { USED.fetch_sub(l.size() - new, Ordering::Relaxed); }
+        q
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
@@ -35,7 +118,8 @@ pub enum Request {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Reply {
-    Opened(Vec<PageInfo>),
+    /// The pages, and whether the file was rebuilt (`Reader::repaired`).
+    Opened(Vec<PageInfo>, bool),
     /// The pixels come as the frame's bytes.
     Rendered(Bitmap),
     Text(TextPage),
@@ -94,8 +178,8 @@ pub fn serve(fonts: Fonts) {
             *current.lock().unwrap_or_else(|e| e.into_inner()) = (id, cancel.clone());
             let need = |d: &Option<Document>| d.as_ref().ok_or_else(|| Error::Worker("no file open".into())).map(|_| ());
             let (reply, pixels) = match req {
-                Request::Open { password, limits } => match Document::open(bytes, password.as_deref(), &Options { limits, fonts: fonts.clone() }) {
-                    Ok(d) => { let p = d.pages().to_vec(); doc = Some(d); (Reply::Opened(p), Vec::new()) }
+                Request::Open { password, limits } => match Document::open_in(bytes, password.as_deref(), &Options { limits, fonts: fonts.clone() }, true) {
+                    Ok(d) => { let p = d.pages().to_vec(); let r = d.repaired(); doc = Some(d); (Reply::Opened(p, r), Vec::new()) }
                     Err(e) => (Reply::Failed(e), Vec::new()),
                 },
                 req => match need(&doc).map(|_| doc.as_ref().unwrap_or_else(|| unreachable!())) {
@@ -149,6 +233,7 @@ pub struct Client {
     limits: Limits,
     worker: WorkerLimits,
     pages: Vec<PageInfo>,
+    repaired: bool,
     live: Mutex<(Option<Live>, u64)>,
 }
 
@@ -156,9 +241,9 @@ impl Client {
     /// Opens `file` in a worker started from `exe` (the `quiet-pdf-worker` binary, or any binary
     /// that calls `serve` when started with `ARG`).
     pub fn open(exe: impl Into<PathBuf>, file: Vec<u8>, password: Option<&str>, limits: Limits, worker: WorkerLimits) -> Result<Client, Error> {
-        let mut c = Client { exe: exe.into(), file: Arc::new(file), password: password.map(str::to_string), limits, worker, pages: Vec::new(), live: Mutex::new((None, 0)) };
-        c.pages = match c.call(|_| Request::Outline, None, true)? {
-            (Reply::Opened(p), _) => p,
+        let mut c = Client { exe: exe.into(), file: Arc::new(file), password: password.map(str::to_string), limits, worker, pages: Vec::new(), repaired: false, live: Mutex::new((None, 0)) };
+        (c.pages, c.repaired) = match c.call(|_| Request::Outline, None, true)? {
+            (Reply::Opened(p, r), _) => (p, r),
             _ => return Err(Error::Worker("unexpected reply".into())),
         };
         Ok(c)
@@ -293,4 +378,7 @@ impl Reader for Client {
     fn annotations(&self, page: usize) -> Result<Vec<Annotation>, Error> {
         match self.call(|_| Request::Annotations(page), None, false)?.0 { Reply::Annotations(a) => Ok(a), _ => Err(Error::Worker("unexpected reply".into())) }
     }
+
+    fn isolated(&self) -> bool { true }
+    fn repaired(&self) -> bool { self.repaired }
 }

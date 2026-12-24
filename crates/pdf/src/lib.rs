@@ -8,20 +8,34 @@
 //! Darkline's reader-core on 846 test files and 20 of our own (local-docs/handoff/pdf.md). Its CPU
 //! renderer is ported into `raster/` so every drawing call goes through a budget (`guard`).
 //!
-//! PDF is untrusted input. In process, a call is bounded by `Limits`: canvases and decoded images
-//! over a pixel cap are refused before they are allocated, the number of drawing calls and the time
-//! are capped, a cancelled call stops within a few dozen calls, and an engine panic comes back as
-//! `Error::Engine`. What it can't bound is memory a decoder takes on its own (a stream that inflates
-//! to gigabytes) or a stack overflow: on the desktop, open files through `worker::Client`, which runs
-//! the same calls in a child process with a memory cap and kills it past a deadline.
+//! PDF is untrusted input. Every call is bounded by `Limits`: canvases and decoded images over a
+//! pixel cap are refused before they are allocated, the number of drawing calls, the outline given
+//! to the rasteriser, the extra canvases, the transparency layers and the time are capped, a
+//! cancelled call stops within a few dozen calls, and an engine panic comes back as `Error::Engine`.
+//! On the desktop, open files through `worker::Client`, which runs the same calls in a child process
+//! with a memory cap and kills it past a deadline: nothing a file does reaches the app
+//! (`Reader::isolated`). A `Document` in the caller's own process (iOS, Android, the web) has no such
+//! wall, so it always runs under `Limits::in_process` at most and counts what each page's streams
+//! decompress to before hayro decodes them (`budget`): a stream, an image (by the size in its JPEG,
+//! JPEG 2000 or fax header) or a page's contents over the cap are refused undecoded. What is left
+//! there, and why phones stay off until it is measured on one: time is checked between drawing
+//! calls, so a decoder slow on a small input (JPEG 2000, JBIG2) runs past the deadline; memory a
+//! decoder takes past its header; hayro keeps each page's decoded contents for the life of the
+//! `Document` (reopen to let go); object streams are decoded at open; and 50 nested forms want a
+//! stack of 8 MB (call from such a thread).
+//!
+//! A file that won't open as it is (a download cut before its catalog) is rebuilt from the pages
+//! still in it (`repair`, `Reader::repaired`).
 //!
 //! Space: every rectangle is in the page as shown, in points, origin top left, y down, after the
 //! page's rotation and crop box. A render at `scale` maps that space to pixels by `scale`.
 
+mod budget;
 mod geometry;
 mod guard;
 mod objects;
 mod raster;
+mod repair;
 mod text;
 // A browser starts no processes: the web build reads in its own worker thread instead.
 #[cfg(not(target_family = "wasm"))]
@@ -55,6 +69,20 @@ pub struct Limits {
     pub max_ink: f64,
     /// Time for one render.
     pub time: Duration,
+    /// Pixels of all the canvases one render may make besides its own (pattern cells, images drawn
+    /// through a layer the size of the target): they live until the page is finished. A page of 87
+    /// masked images at 1× took 2.8 GB this way (MOZILLA-649676 in the test set).
+    #[serde(default = "Limits::default_children")]
+    pub max_child_pixels: u64,
+    /// Transparency groups times the wide tiles (256 × 4 pixels) of the canvas they are drawn on:
+    /// vello writes a group's layer into every wide tile, about 170 bytes each, kept until the page
+    /// is finished. 717 groups on a 20 MP page took 2.3 GB this way (MOZILLA-721008 at 2×).
+    #[serde(default = "Limits::default_layers")]
+    pub max_layer_tiles: u64,
+    /// Bytes one page's streams may decompress to, counted before they are decoded. Only in process
+    /// (`Document` without a worker): the worker's memory cap covers it there.
+    #[serde(default = "Limits::default_decoded")]
+    pub max_decoded: u64,
 }
 
 impl Default for Limits {
@@ -62,7 +90,30 @@ impl Default for Limits {
         // 64 MP is a 400% tile of an A0 sheet's width; 150 MP images are a 300 dpi A0 scan. An A0
         // street plan of 120 000 strokes is 9 million pixels of outline at 2×; 100 million keeps
         // vello's coverage to a few hundred MB.
-        Limits { max_pixels: 64 << 20, max_image_pixels: 150_000_000, max_ops: 4_000_000, max_ink: 1e8, time: Duration::from_secs(15) }
+        Limits { max_pixels: 64 << 20, max_image_pixels: 150_000_000, max_ops: 4_000_000, max_ink: 1e8, time: Duration::from_secs(15), max_child_pixels: Self::default_children(),
+            max_layer_tiles: Self::default_layers(), max_decoded: Self::default_decoded() }
+    }
+}
+
+impl Limits {
+    fn default_decoded() -> u64 { 256 << 20 }
+    fn default_children() -> u64 { 1 << 30 }
+    fn default_layers() -> u64 { 6_000_000 }
+
+    /// The most a call may cost with no worker around it: what a phone can lose without being
+    /// killed. 24 MP is a 2× tile of an A3 page and then some; 40 MP images are a 300 dpi A2 scan;
+    /// 256 MB decompressed is fifty pages' worth of scans; 96 MP of extra canvases is 400 MB; 2
+    /// million layer tiles are 340 MB (a hundred groups over an A4 page at 4×).
+    pub fn in_process() -> Self {
+        Limits { max_pixels: 24 << 20, max_image_pixels: 40_000_000, max_ops: 2_000_000, max_ink: 4e7, time: Duration::from_secs(8),
+            max_child_pixels: 96 << 20, max_layer_tiles: 2_000_000, max_decoded: 256 << 20 }
+    }
+
+    /// The tighter of the two, field by field.
+    fn min(&self, o: &Limits) -> Limits {
+        Limits { max_pixels: self.max_pixels.min(o.max_pixels), max_image_pixels: self.max_image_pixels.min(o.max_image_pixels), max_ops: self.max_ops.min(o.max_ops),
+            max_ink: self.max_ink.min(o.max_ink), time: self.time.min(o.time), max_child_pixels: self.max_child_pixels.min(o.max_child_pixels),
+            max_layer_tiles: self.max_layer_tiles.min(o.max_layer_tiles), max_decoded: self.max_decoded.min(o.max_decoded) }
     }
 }
 
@@ -227,6 +278,12 @@ pub trait Reader: Send + Sync {
     fn outline(&self) -> Result<Vec<OutlineItem>, Error>;
     fn links(&self, page: usize) -> Result<Vec<Link>, Error>;
     fn annotations(&self, page: usize) -> Result<Vec<Annotation>, Error>;
+    /// Whether the file is read in a process of its own, so nothing it does can cost the caller its
+    /// memory or its life (`worker::Client`); false for a `Document` in the caller's process.
+    fn isolated(&self) -> bool;
+    /// Whether the file couldn't be read as it is and was rebuilt from the pages left in it (a
+    /// download cut short): some pages, links or the outline may be missing.
+    fn repaired(&self) -> bool;
 }
 
 /// Every place `query` occurs, page by page (case and runs of white space ignored).
@@ -248,11 +305,38 @@ pub struct Document {
     ids: HashMap<ObjectIdentifier, usize>,
     settings: InterpreterSettings,
     limits: Limits,
+    /// None in a worker process (`worker::serve`), whose memory cap stands in for it.
+    budget: Option<budget::Budget>,
+    repaired: bool,
 }
 
 impl Document {
+    /// Opens `data` in this process, under `Limits::in_process` at most (see the crate docs).
     pub fn open(data: Vec<u8>, password: Option<&str>, options: &Options) -> Result<Document, Error> {
-        let guard = guard::Guard::new(&options.limits, None);
+        Self::open_in(data, password, options, false)
+    }
+
+    /// `isolated`: this is a worker process, the parent bounds its memory and time.
+    pub(crate) fn open_in(data: Vec<u8>, password: Option<&str>, options: &Options, isolated: bool) -> Result<Document, Error> {
+        let limits = if isolated { options.limits.clone() } else { options.limits.min(&Limits::in_process()) };
+        let data = Arc::new(data);
+        let first = Self::load(data.clone(), password, &limits);
+        // Rebuilt only when it can't be read as it is: a wrong password stays an error.
+        let (pdf, geometry, ids, repaired) = match first {
+            Err(Error::Invalid(e)) => match repair::rebuild(&data) {
+                Some(fixed) => { let (p, g, i) = Self::load(Arc::new(fixed), password, &limits).map_err(|_| Error::Invalid(e))?; (p, g, i, true) }
+                None => return Err(Error::Invalid(e)),
+            },
+            r => { let (p, g, i) = r?; (p, g, i, false) }
+        };
+        drop(data);
+        let pages = geometry.iter().map(|g| PageInfo { width: g.size.0 as f32, height: g.size.1 as f32, rotation: g.rotation }).collect();
+        Ok(Document { pdf, pages, geometry, ids, settings: settings(&options.fonts), budget: (!isolated).then(budget::Budget::default), limits, repaired })
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn load(data: Arc<Vec<u8>>, password: Option<&str>, limits: &Limits) -> Result<(Pdf, Vec<geometry::Geometry>, HashMap<ObjectIdentifier, usize>), Error> {
+        let guard = guard::Guard::new(limits, None);
         let pdf = guard.run(|| Pdf::new_with_password(data, password.unwrap_or("")))?.map_err(|e| match e {
             LoadPdfError::Decryption(hayro_interpret::hayro_syntax::DecryptionError::PasswordProtected) => Error::Password,
             LoadPdfError::Decryption(e) => Error::Encryption(e.to_string()),
@@ -264,8 +348,14 @@ impl Document {
             (pages.iter().map(geometry::of).collect::<Vec<_>>(), ids)
         })?;
         if geometry.is_empty() { return Err(Error::Invalid("no pages".into())) }
-        let pages = geometry.iter().map(|g| PageInfo { width: g.size.0 as f32, height: g.size.1 as f32, rotation: g.rotation }).collect();
-        Ok(Document { pdf, pages, geometry, ids, settings: settings(&options.fonts), limits: options.limits.clone() })
+        Ok((pdf, geometry, ids))
+    }
+
+    /// In process: refuses a page whose streams would decompress past `Limits::max_decoded`.
+    fn within_budget(&self, page: usize) -> Result<(), Error> {
+        let Some(b) = &self.budget else { return Ok(()) };
+        let p = &self.pdf.pages()[page];
+        guard::Guard::new(&self.limits, None).run(|| b.page(page, p.raw(), self.limits.max_decoded))?
     }
 
     /// A copy of the file with a highlight over `rects` (view space) on `page`, appended as an
@@ -294,13 +384,14 @@ impl Reader for Document {
         // vello's canvases are at most 65535 a side; the pixel cap is far below that anyway.
         if r.width == 0 || r.height == 0 || r.width > u16::MAX as u32 || r.height > u16::MAX as u32
             || r.width as u64 * r.height as u64 > self.limits.max_pixels { return Err(Error::TooLarge) }
+        self.within_budget(req.page)?;
         let transform = kurbo::Affine::translate((-r.x as f64, -r.y as f64)) * kurbo::Affine::scale(s) * g.to_view;
-        let guard = guard::Guard::new(&self.limits, cancel);
+        let guard = guard::Guard::new(&self.limits, cancel).in_process(self.budget.as_ref(), self.limits.max_decoded);
         let page = &self.pdf.pages()[req.page];
         let pixmap = guard.run(|| {
             let cache = raster::RenderCache::new();
             let mut ctx = vello_cpu::RenderContext::new(r.width as u16, r.height as u16);
-            raster::render_into(page, g.crop, &cache, &self.settings, &guard, &mut ctx, transform);
+            raster::render_into(page, g.crop, &cache, &self.settings, &raster::RenderSettings::default(), &guard, &mut ctx, transform);
             guard.check();
             ctx.flush();
             let mut pm = vello_cpu::Pixmap::new(r.width as u16, r.height as u16);
@@ -313,6 +404,7 @@ impl Reader for Document {
 
     fn text(&self, page: usize) -> Result<TextPage, Error> {
         let g = self.page_geometry(page)?;
+        self.within_budget(page)?;
         let guard = guard::Guard::new(&self.limits, None);
         guard.run(|| text::extract(&self.pdf.pages()[page], g, &self.settings, &guard))
     }
@@ -330,6 +422,9 @@ impl Reader for Document {
         let g = self.page_geometry(page)?;
         guard::Guard::new(&self.limits, None).run(|| objects::annotations(&self.pdf.pages()[page], g))
     }
+
+    fn isolated(&self) -> bool { false }
+    fn repaired(&self) -> bool { self.repaired }
 }
 
 /// Where each platform keeps a font with Chinese, Japanese or Korean in it.

@@ -988,7 +988,7 @@ rough.js, hachure-fill, points-on-curve, points-on-path, path-data-parser, perfe
 
 ## PDF kernel
 
-`crates/pdf` (`quiet_pdf`) reads PDF files with [hayro](https://github.com/LaurenzV/hayro) (hayro-interpret and hayro-syntax 0.10.0, in the table above). Its CPU renderer, hayro 0.10.0's `src/`, is ported into `crates/pdf/src/raster/` with Quiet's changes marked `quiet:`; the MIT license text is also kept there as `LICENSE-MIT`. hayro-font compiles in the 14 standard PDF fonts from PDFium (Foxit, BSD-3-Clause), and hayro-cmap Adobe's predefined CMaps (BSD-3-Clause).
+`crates/pdf` (`quiet_pdf`) reads PDF files with [hayro](https://github.com/LaurenzV/hayro) (hayro-interpret and hayro-syntax 0.10.0, in the table above). Its CPU renderer, hayro 0.10.0's `src/`, is ported into `crates/pdf/src/raster/` by `crates/pdf/port.py`, upstream's text unchanged but for Quiet's additions marked `quiet:`; the MIT license text is also kept there as `LICENSE-MIT`. hayro-font compiles in the 14 standard PDF fonts from PDFium (Foxit, BSD-3-Clause), and hayro-cmap Adobe's predefined CMaps (BSD-3-Clause).
 
 hayro license notice (MIT; hayro is also offered under Apache-2.0):
 

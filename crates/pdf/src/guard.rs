@@ -16,8 +16,17 @@ pub(crate) struct Guard {
     started: Instant,
     steps: Cell<u64>,
     ink: Cell<f64>,
+    /// Pixels of child canvases made so far.
+    children: Cell<u64>,
+    /// Wide tiles of the transparency groups pushed so far.
+    layers: Cell<u64>,
     stop: Cell<Option<Error>>,
     pub(crate) skipped_images: Cell<u32>,
+    /// In process: what an inline image may decompress to (`budget`; indirect ones are counted
+    /// with the page before it is drawn).
+    inline_cap: Option<u64>,
+    /// In process: images the page's count refused (`budget::Budget::refused`).
+    refused: Option<std::sync::Arc<std::sync::Mutex<std::collections::HashSet<hayro_interpret::hayro_syntax::object::ObjectIdentifier>>>>,
 }
 
 /// The unwind payload that ends a tripped page.
@@ -25,7 +34,14 @@ struct Stop;
 
 impl Guard {
     pub(crate) fn new(limits: &Limits, cancel: Option<&Cancel>) -> Self {
-        Guard { limits: limits.clone(), cancel: cancel.cloned(), started: Instant::now(), steps: Cell::new(0), ink: Cell::new(0.), stop: Cell::new(None), skipped_images: Cell::new(0) }
+        Guard { limits: limits.clone(), cancel: cancel.cloned(), started: Instant::now(), steps: Cell::new(0), ink: Cell::new(0.), children: Cell::new(0), layers: Cell::new(0), stop: Cell::new(None), skipped_images: Cell::new(0), inline_cap: None, refused: None }
+    }
+
+    /// In process: the budget's caps for images (see the fields).
+    pub(crate) fn in_process(mut self, b: Option<&crate::budget::Budget>, cap: u64) -> Self {
+        self.inline_cap = b.map(|_| cap);
+        self.refused = b.map(|b| b.refused.clone());
+        self
     }
 
     /// One device call. False once the guard has tripped: draw nothing.
@@ -53,14 +69,29 @@ impl Guard {
         else if self.started.elapsed() > self.limits.time { self.trip(Error::TimedOut) }
     }
 
-    /// A canvas of `pixels` the file asks for (a pattern cell, a stencil): past the cap the page stops.
+    /// A canvas of `pixels` the file asks for (a pattern cell, an image's layer): past the cap, or
+    /// all of them together past theirs, the page stops.
     pub(crate) fn canvas(&self, pixels: u64) {
-        if pixels > self.limits.max_pixels { self.trip(Error::TooLarge) }
+        let all = self.children.get().saturating_add(pixels);
+        self.children.set(all);
+        if pixels > self.limits.max_pixels || all > self.limits.max_child_pixels { self.trip(Error::TooLarge) }
     }
 
-    /// An image of `pixels` before it is decoded: past the cap it is left out (the page goes on).
-    pub(crate) fn image(&self, pixels: u64) -> bool {
-        if pixels <= self.limits.max_image_pixels { return true }
+    /// A transparency group on a canvas of `pixels`: past `Limits::max_layer_tiles` the page stops.
+    pub(crate) fn layer(&self, pixels: u64) {
+        let all = self.layers.get().saturating_add(pixels.div_ceil(1024));
+        self.layers.set(all);
+        if all > self.limits.max_layer_tiles { self.trip(Error::TooComplex) }
+    }
+
+    /// An image of `pixels` (its stream `s`) before it is decoded: past the cap, or in process an
+    /// inline one that would decompress past it, it is left out (the page goes on).
+    pub(crate) fn image(&self, pixels: u64, s: &hayro_interpret::hayro_syntax::object::Stream<'_>) -> bool {
+        let id = s.obj_id();
+        let inline = id.obj_number == 0;
+        let over = pixels > self.limits.max_image_pixels || (inline && self.inline_cap.is_some_and(|c| crate::budget::decoded_len(s, c).is_none()))
+            || (!inline && self.refused.as_ref().is_some_and(|r| r.lock().unwrap_or_else(|e| e.into_inner()).contains(&id)));
+        if !over { return true }
         self.skipped_images.set(self.skipped_images.get() + 1);
         false
     }
