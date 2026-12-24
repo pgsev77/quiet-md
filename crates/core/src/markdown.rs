@@ -2053,13 +2053,11 @@ fn match_pieces(old: &[&str], new: &[&str]) -> Vec<Option<usize>> {
 fn table(t: &Table, file: bool, files: &mut impl FnMut(&InlineKind) -> Option<String>) -> String {
     let cols = t.rows.iter().map(|r| r.len()).max().unwrap_or(0).max(1);
     let mut cell = |c: &TableCell| {
-        let s = if c.blocks.iter().any(|b| !b.children.is_empty() || matches!(b.kind, BlockKind::Todo { .. } | BlockKind::Table(_))) {
-            // A cell with a to-do: a block a line, `<br>` between, a to-do's marked `[ ]` / `[x]`, an
-            // empty line an empty paragraph; each line written alone, as it is read back (a block's
-            // own line breaks start blocks then: Loss::LineBreaks).
-            let mut lines = vec![];
-            // Flatten nested cell content in reading order. A quote or callout
-            // stores its words in children, not on the container (#884).
+        // Flatten containers before deciding how to escape a cell. Without a to-do the
+        // reader parses all lines together, so two literal dollars can form one equation.
+        let mut flat = Vec::new();
+        let nested = c.blocks.iter().any(|b| !b.children.is_empty() || matches!(b.kind, BlockKind::Table(_)));
+        if nested {
             let mut stack: Vec<_> = c.blocks.iter().rev().collect();
             while let Some(b) = stack.pop() {
                 stack.extend(b.children.iter().rev());
@@ -2068,6 +2066,17 @@ fn table(t: &Table, file: bool, files: &mut impl FnMut(&InlineKind) -> Option<St
                     continue
                 }
                 if b.text.is_empty() && !b.children.is_empty() && !matches!(b.kind, BlockKind::Todo { .. }) { continue }
+                flat.push(b);
+            }
+        }
+        let plain = if nested { &[][..] } else { &c.blocks[..] };
+        let blocks = || plain.iter().chain(flat.iter().copied());
+        let s = if blocks().any(|b| matches!(b.kind, BlockKind::Todo { .. })) {
+            // A cell with a to-do: a block a line, `<br>` between, a to-do's marked `[ ]` / `[x]`, an
+            // empty line an empty paragraph; each line written alone, as it is read back (a block's
+            // own line breaks start blocks then: Loss::LineBreaks).
+            let mut lines = vec![];
+            for b in blocks() {
                 let mut at = 0;
                 for (n, line) in b.text.text.split('\n').enumerate() {
                     let s = inline(&b.text.slice(at..at + line.len()), files);
@@ -2082,8 +2091,8 @@ fn table(t: &Table, file: bool, files: &mut impl FnMut(&InlineKind) -> Option<St
         } else {
             // Its paragraphs are lines of one (`<br>` between), as read back: written as one, escaped alike.
             let mut text = RichText::default();
-            for b in c.blocks.iter().filter(|b| !inline(&b.text, files).is_empty()) {
-                if !text.is_empty() { text.push("\n", Marks::default()) }
+            for (i, b) in blocks().filter(|b| nested || !inline(&b.text, files).is_empty()).enumerate() {
+                if i > 0 { text.push("\n", Marks::default()) }
                 text.append(&b.text);
             }
             inline(&text, files).replace('|', "\\|")
@@ -3105,6 +3114,19 @@ mod tests {
                 assert!(now.len() == was.len() && changed.len() == 1, "block {i}:\n{out}");
             }
         }
+    }
+
+    #[test]
+    fn nested_cell_escapes_dollars_across_lines() {
+        let mut d = parse_file("| title |\n| --- |\n| body |\n", "t", None);
+        let BlockKind::Table(t) = &mut d.blocks[0].kind else { panic!() };
+        let mut quote = Block::text("");
+        quote.kind = BlockKind::Quote;
+        quote.children = vec![Block::text("$"), Block::new(BlockKind::Text, crate::paste::md_inline("<u>$</u>"))];
+        t.rows[1][0].blocks = vec![quote];
+        let md = write_file(&d, "", None);
+        assert!(md.contains(r"\$<br><u>$</u>"), "{md}");
+        assert_eq!(write_file(&parse_file(&md, "t", None), "", None), md);
     }
 
     #[test]
