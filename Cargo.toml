@@ -26,7 +26,7 @@ hotpatch = ["dep:subsecond", "dep:dioxus-devtools"]
 
 # `fdl_core` is the GPUI-free document engine; plain `cargo test` covers both.
 [workspace]
-members = ["crates/core", "crates/cli", "crates/cli-shim", "crates/web-sync", "crates/web-parts", "vendor/xim-ctext"]
+members = ["crates/core", "crates/cli", "crates/cli-shim", "crates/pdf", "crates/web-sync", "crates/web-parts", "vendor/xim-ctext"]
 # vendor/gpui holds the patched GPUI crates ([patch.crates-io] below), not members.
 # vendor/xim-ctext is a member so its tests run (vendor/xim-ctext/README.md).
 exclude = ["vendor", "tools/vendor-sync"]

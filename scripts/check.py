@@ -129,6 +129,7 @@ for f in changed:
     elif top == "cloud": cloud = True
     elif f.startswith("crates/core/"): crates |= set(ALL); guides = wasm = True
     elif f.startswith("crates/cli/"): crates.add("quiet_cli")
+    elif f.startswith("crates/pdf/"): crates.add("quiet_pdf")  # depends on nothing else in the workspace
     elif f.startswith("crates/web-sync/"): crates.add("quiet_web_sync"); wasm = True
     elif top in ("src", "tests", "assets") or f == "build.rs": crates.add("quiet_md"); wasm = True
     elif f.startswith("tools/vendor-sync/"): vendor_sync = True

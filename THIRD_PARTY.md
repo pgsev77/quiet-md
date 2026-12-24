@@ -4,7 +4,7 @@ Quiet is distributed under the [MIT license](LICENSE). The following third-party
 
 ## Rust dependencies
 
-This table lists 891 packages from `cargo metadata` and their declared licenses, including MPL-2.0. Consult each component's license text for its terms.
+This table lists 923 packages from `cargo metadata` and their declared licenses, including MPL-2.0. Consult each component's license text for its terms.
 
 Run `scripts/licences.sh` to regenerate the table from the full dependency list.
 
@@ -18,6 +18,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 
 | Package | Version | License |
 |---|---|---|
+| ab_glyph_rasterizer | 0.1.10 | Apache-2.0 |
 | accesskit | 0.24.1 | MIT OR Apache-2.0 |
 | accesskit_atspi_common | 0.19.1 | MIT OR Apache-2.0 |
 | accesskit_consumer | 0.38.0 | MIT OR Apache-2.0 |
@@ -94,6 +95,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | bon-macros | 3.10.2 | MIT OR Apache-2.0 |
 | borsh | 1.9.0 | MIT OR Apache-2.0 |
 | borsh-derive | 1.9.0 | Apache-2.0 |
+| brotli | 8.0.4 | BSD-3-Clause AND MIT |
 | brotli-decompressor | 5.0.3 | BSD-3-Clause/MIT |
 | bstr | 1.14.0 | MIT OR Apache-2.0 |
 | built | 0.8.1 | MIT |
@@ -207,6 +209,8 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | fax | 0.2.7 | MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
 | fearless_simd | 0.7.0 | Apache-2.0 OR MIT |
+| fearless_simd | 1.4.0 | Apache-2.0 OR MIT |
+| fearless_simd_macros | 0.1.0 | Apache-2.0 OR MIT |
 | fiat-crypto | 0.2.9 | MIT OR Apache-2.0 OR BSD-1-Clause |
 | filedescriptor | 0.8.3 | MIT |
 | filetime | 0.2.30 | MIT/Apache-2.0 |
@@ -216,6 +220,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | flate2 | 1.1.10 | MIT OR Apache-2.0 |
 | float-cmp | 0.9.0 | MIT |
 | float-ord | 0.3.2 | MIT / Apache-2.0 |
+| fluent-uri | 0.1.4 | MIT |
 | flume | 0.12.0 | Apache-2.0/MIT |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
 | foldhash | 0.2.0 | Zlib |
@@ -296,11 +301,14 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | gix-zlib | 0.4.1 | MIT OR Apache-2.0 |
 | gl_generator | 0.14.0 | Apache-2.0 |
 | glifo | 0.4.0 | Apache-2.0 OR MIT |
+| glifo | 0.5.0 | Apache-2.0 OR MIT |
 | glow | 0.18.0 | MIT OR Apache-2.0 OR Zlib |
 | glutin_wgl_sys | 0.6.1 | Apache-2.0 |
 | gpu-allocator | 0.28.0 | MIT OR Apache-2.0 |
 | gpui | 0.3.0 | Apache-2.0 |
+| gpui-base | 1.0.0 | Apache-2.0 |
 | gpui-macros | 0.3.0 | Apache-2.0 |
+| gpui-pre-macros | 0.3.16 | Apache-2.0 |
 | gpui_android | 0.1.0 | Apache-2.0 |
 | gpui_derive_refineable | 0.3.0 | Apache-2.0 |
 | gpui_http_client | 0.3.0 | Apache-2.0 |
@@ -327,6 +335,14 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 |
 | hashlink | 0.12.2 | MIT OR Apache-2.0 |
+| hayro-ccitt | 0.6.0 | Apache-2.0 OR MIT |
+| hayro-cmap | 0.1.2 | Apache-2.0 OR MIT |
+| hayro-font | 0.6.0 | Apache-2.0 OR MIT |
+| hayro-interpret | 0.10.0 | Apache-2.0 OR MIT |
+| hayro-jbig2 | 0.5.0 | Apache-2.0 OR MIT |
+| hayro-jpeg2000 | 0.6.0 | Apache-2.0 OR MIT |
+| hayro-postscript | 0.2.0 | Apache-2.0 OR MIT |
+| hayro-syntax | 0.10.0 | Apache-2.0 OR MIT |
 | heapless | 0.9.3 | MIT OR Apache-2.0 |
 | heck | 0.4.1 | MIT OR Apache-2.0 |
 | heck | 0.5.0 | MIT OR Apache-2.0 |
@@ -421,6 +437,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | log | 0.4.34 | MIT OR Apache-2.0 |
 | loop9 | 0.1.5 | MIT |
 | lopdf | 0.48.0 | MIT |
+| lsp-types | 0.97.0 | MIT |
 | lyon_geom | 1.0.19 | MIT OR Apache-2.0 |
 | lyon_path | 1.0.19 | MIT OR Apache-2.0 |
 | mac | 0.1.1 | MIT/Apache-2.0 |
@@ -429,6 +446,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | macro_rules_attribute | 0.2.3 | Apache-2.0 OR MIT OR Zlib |
 | macro_rules_attribute-proc_macro | 0.2.3 | Apache-2.0 OR MIT OR Zlib |
 | malloc_buf | 0.0.6 | MIT |
+| markdown | 1.0.0 | MIT |
 | markup5ever | 0.12.1 | MIT OR Apache-2.0 |
 | markup5ever_rcdom | 0.3.0 | MIT OR Apache-2.0 |
 | maybe-rayon | 0.1.1 | MIT |
@@ -476,10 +494,13 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | objc2 | 0.6.5 | MIT |
 | objc2-app-kit | 0.2.2 | MIT |
 | objc2-app-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-cloud-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-data | 0.2.2 | MIT |
+| objc2-core-data | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-graphics | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-image | 0.2.2 | MIT |
+| objc2-core-image | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-services | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-text | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-core-video | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
@@ -532,6 +553,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | phf_shared | 0.11.3 | MIT |
 | phf_shared | 0.13.1 | MIT |
 | phf_shared | 0.14.0 | MIT |
+| pic-scale | 0.7.18 | BSD-3-Clause OR Apache-2.0 |
 | pico-args | 0.5.0 | MIT |
 | pin-project | 1.1.13 | Apache-2.0 OR MIT |
 | pin-project-internal | 1.1.13 | Apache-2.0 OR MIT |
@@ -565,6 +587,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | pulp | 0.22.3 | MIT |
 | pulp-wasm-simd-flag | 0.1.1 | MIT |
 | pxfm | 0.1.30 | BSD-3-Clause OR Apache-2.0 |
+| pxfm | 0.2.3 | BSD-3-Clause OR Apache-2.0 |
 | qrcode | 0.14.1 | MIT OR Apache-2.0 |
 | quick-error | 1.2.3 | MIT/Apache-2.0 |
 | quick-error | 2.0.1 | MIT/Apache-2.0 |
@@ -594,6 +617,8 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 |
 | read-fonts | 0.37.0 | MIT OR Apache-2.0 |
 | read-fonts | 0.41.0 | MIT OR Apache-2.0 |
+| read-fonts | 0.46.0 | MIT OR Apache-2.0 |
+| read-fonts | 0.47.0 | MIT OR Apache-2.0 |
 | reborrow | 0.5.5 | MIT |
 | redox_syscall | 0.5.18 | MIT |
 | redox_syscall | 0.9.5 | MIT |
@@ -608,6 +633,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | resvg | 0.49.0 | Apache-2.0 OR MIT |
 | rgb | 0.8.53 | MIT |
 | ring | 0.17.14 | Apache-2.0 AND ISC |
+| ropey | 2.0.0-beta.1 | MIT OR Apache-2.0 |
 | roxmltree | 0.20.0 | MIT OR Apache-2.0 |
 | roxmltree | 0.21.2 | MIT OR Apache-2.0 |
 | rquickjs | 0.14.0 | MIT |
@@ -663,6 +689,8 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
 | skrifa | 0.40.0 | MIT OR Apache-2.0 |
 | skrifa | 0.44.0 | MIT OR Apache-2.0 |
+| skrifa | 0.49.0 | MIT OR Apache-2.0 |
+| skrifa | 0.50.0 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |
 | smallvec | 1.16.3 | MIT OR Apache-2.0 |
@@ -676,6 +704,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | sqlite-wasm-rs | 0.6.3 | MIT |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 |
+| str_indices | 0.4.4 | MIT OR Apache-2.0 |
 | strict-num | 0.1.1 | MIT |
 | string_cache | 0.8.9 | MIT OR Apache-2.0 |
 | string_cache_codegen | 0.5.4 | MIT OR Apache-2.0 |
@@ -731,6 +760,7 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | unarray | 0.1.4 | MIT OR Apache-2.0 |
 | unicode-bidi | 0.3.18 | MIT OR Apache-2.0 |
 | unicode-bom | 2.0.3 | Apache-2.0 |
+| unicode-id | 0.3.7 | MIT OR Apache-2.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-linebreak | 0.1.5 | Apache-2.0 |
 | unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 |
@@ -752,7 +782,9 @@ GPUI and its crates (the `gpui*` packages at version 0.3.0 in the table, among t
 | v_frame | 0.3.9 | BSD-2-Clause |
 | vcpkg | 0.2.15 | MIT/Apache-2.0 |
 | vello_common | 0.3.0 | Apache-2.0 OR MIT |
+| vello_common | 0.4.0 | Apache-2.0 OR MIT |
 | vello_cpu | 0.3.0 | Apache-2.0 OR MIT |
+| vello_cpu | 0.4.0 | Apache-2.0 OR MIT |
 | version_check | 0.9.5 | MIT/Apache-2.0 |
 | vswhom | 0.1.0 | MIT |
 | vswhom-sys | 0.1.3 | MIT |
@@ -953,6 +985,87 @@ SOFTWARE.
 ```
 
 rough.js, hachure-fill, points-on-curve, points-on-path, path-data-parser, perfect-freehand and nanoid use the same MIT terms. Copyright holders are listed in the table.
+
+## PDF kernel
+
+`crates/pdf` (`quiet_pdf`) reads PDF files with [hayro](https://github.com/LaurenzV/hayro) (hayro-interpret and hayro-syntax 0.10.0, in the table above). Its CPU renderer, hayro 0.10.0's `src/`, is ported into `crates/pdf/src/raster/` with Quiet's changes marked `quiet:`; the MIT license text is also kept there as `LICENSE-MIT`. hayro-font compiles in the 14 standard PDF fonts from PDFium (Foxit, BSD-3-Clause), and hayro-cmap Adobe's predefined CMaps (BSD-3-Clause).
+
+hayro license notice (MIT; hayro is also offered under Apache-2.0):
+
+```
+Copyright (c) The Hayro Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+Foxit fonts (via PDFium) license notice:
+
+```
+Copyright 2014 PDFium Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+Adobe CMap resources license notice:
+
+```
+Copyright 1990-2023 Adobe. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+Neither the name of Adobe nor the names of its contributors may be
+used to endorse or promote products derived from this software without
+specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## Collation data
 

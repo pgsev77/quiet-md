@@ -1,0 +1,40 @@
+# Quiet's PDF kernel: open, page sizes, rendering by region and scale, text with positions, outline,
+# links, existing annotations, an incremental highlight, and a worker process that bounds what a hostile
+# file can cost. No GPUI: callers see only this crate's own types, so the engine underneath can change.
+# Engine: hayro (interpret and syntax, MIT/Apache-2.0); its CPU renderer is ported into `raster/`.
+[package]
+name = "quiet_pdf"
+version = "0.1.0"
+edition = "2024"
+description = "Quiet's PDF kernel: rendering, text, outline, links and annotations on hayro"
+license = "MIT"
+authors = ["s1dashu"]
+publish = false
+
+[[bin]]
+name = "quiet-pdf-worker"
+path = "src/bin/worker.rs"
+
+[dependencies]
+# Pinned exactly: `raster/` is hayro 0.10.0's renderer, ported against this interpreter's API.
+hayro-interpret = "=0.10.0"
+# hayro 0.10's rasteriser. The board stays on vello_cpu =0.3.0; the two side by side cost ~0.35 MB.
+vello_cpu = { version = "=0.4.0", default-features = false, features = ["std", "u8_pipeline"] }
+kurbo = "0.13.1"
+pic-scale = { version = "0.7.17", default-features = false, features = ["neon", "sse", "avx"] }
+fearless_simd = "1.3.0"
+bytemuck = { version = "1.25", features = ["bytemuck_derive"] }
+rustc-hash = "2.1"
+ab_glyph_rasterizer = { version = "0.1.10", default-features = false, features = ["std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+web-time = "1"
+
+# The worker's wire format (not in the web build, which has no worker process).
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+serde_json = "1.0.154"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+miniz_oxide = "0.8.9"
