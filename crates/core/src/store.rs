@@ -4288,8 +4288,9 @@ impl Store {
                 group.extend(inside.into_iter().map(|(k, _, _)| (k, Some(ride.clone()))).filter(|(k, _)| !items.iter().any(|(x, _)| x == k)));
             }
             group.push((id.clone(), root.clone()));
-            // A name already taken in the 回收站 keeps this page (and only it) out.
-            match group.iter().find(|(k, _)| self.trash_path(k).fs_try_exists().unwrap_or(true)) {
+            // A name already taken in the 回收站 keeps this page (and only it) out: an entry there, with
+            // its file. A file there with no record is the page's own leftover, which `trash_many` clears (#905).
+            match group.iter().find(|(k, _)| self.trash.contains_key(k) && self.trash_path(k).fs_try_exists().unwrap_or(true)) {
                 Some((k, _)) => self.warnings.push(format!("回收站已存在同名文档，未覆盖：{k}")),
                 None => { items.extend(group); gone.push(id.clone()); }
             }
@@ -4314,6 +4315,9 @@ impl Store {
         for (id, root) in items {
             anyhow::ensure!(safe_entry_id(id), BAD_ID);
             let target = self.trash_path(id);
+            // A copy already at its place with no record is the page's own leftover, not an entry of the
+            // 回收站 (#905): it is removed first, to make room for the page's own copy.
+            if !self.trash.contains_key(id) && target.fs_try_exists().unwrap_or(true) { self.remove_unrecorded(id)?; }
             anyhow::ensure!(!target.fs_try_exists()? && !targets.contains(&target), "回收站已存在同名文档，未覆盖：{id}");
             let meta = self.index.get(id).cloned().unwrap_or_default();
             let from = self.path(id);
@@ -4623,10 +4627,7 @@ impl Store {
             if !safe_entry_id(id) { continue; }
             // FORMAT 6: a file whose record has not arrived yet goes for good all the same.
             if !self.trash.contains_key(id) {
-                for p in self.unrecorded_trash(id) {
-                    let removed = if p.fs_symlink_metadata().is_ok_and(|m| m.is_dir()) { crate::vfs::remove_dir_all(&p) } else { crate::vfs::remove_file(&p) };
-                    if let Err(e) = removed && e.kind() != std::io::ErrorKind::NotFound { r = Err(e.into()); break 'pages; }
-                }
+                if let Err(e) = self.remove_unrecorded(id) { r = Err(e); break 'pages; }
                 crate::versions::purge(&self.history_base(), id);
                 continue;
             }
@@ -4656,6 +4657,15 @@ impl Store {
         crate::vfs::read_dir(self.internal().join("trash")).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| {
             p.file_name().and_then(|s| s.to_str()).is_some_and(|n| n == id || n == format!("{id}.assets") || (DocKind::of_name(n).is_some() && stem_of(n) == id))
         }).collect()).unwrap_or_default()
+    }
+
+    /// `unrecorded_trash` gone; one already gone is no error.
+    fn remove_unrecorded(&self, id: &str) -> Result<()> {
+        for p in self.unrecorded_trash(id) {
+            let removed = if p.fs_symlink_metadata().is_ok_and(|m| m.is_dir()) { crate::vfs::remove_dir_all(&p) } else { crate::vfs::remove_file(&p) };
+            if let Err(e) = removed && e.kind() != std::io::ErrorKind::NotFound { return Err(e.into()); }
+        }
+        Ok(())
     }
 
     /// Copy a DocxXML file into the library under a fresh id.
@@ -9011,7 +9021,8 @@ mod tests {
         assert_eq!(s.list().len(), 11);
     }
 
-    /// One page that cannot go (its name is taken in the 回收站) stays, alone.
+    /// One page that cannot go (its name is taken in the 回收站: an entry there, with its record and
+    /// its file) stays, alone. A file there with no record is not an entry, and keeps no page back (#905).
     #[test]
     fn delete_many_keeps_only_the_page_that_cannot_go() {
         let lib = Lib::new("delconflict");
@@ -9019,13 +9030,19 @@ mod tests {
         let a = s.create_from(&doc("一")).unwrap();
         let b = s.create_from(&doc("二")).unwrap();
         let c = s.create_from(&doc("三")).unwrap();
-        crate::vfs::write(s.trash_dir().join(format!("{b}.xml")), b"x").unwrap();
+        // Another device put b in the 回收站: its record and its file are here; this device's copy of
+        // the page is not gone yet.
+        let mut other = Store::open_as(lib.0.to_path_buf(), &library_key(&lib.0), dev("bbbb")).unwrap();
+        other.list();
+        other.delete(&b, None).unwrap();
+        crate::vfs::copy(s.trash_path(&b), s.path(&b)).unwrap();
+        let taken = crate::vfs::read(s.trash_path(&b)).unwrap();
         let (gone, r) = s.delete_many(&[(a.clone(), None), (b.clone(), None), (c.clone(), None)]);
         r.unwrap();
         assert_eq!(gone, vec![a.clone(), c.clone()]);
         assert_eq!(s.take_warnings().len(), 1);
         assert_eq!(s.list().into_iter().map(|e| e.id).collect::<Vec<_>>(), vec![b.clone()]);
-        assert_eq!(crate::vfs::read(s.trash_dir().join(format!("{b}.xml"))).unwrap(), b"x", "never overwritten");
+        assert_eq!(crate::vfs::read(s.trash_path(&b)).unwrap(), taken, "never overwritten");
         // Alone, it is an error.
         assert!(s.delete(&b, None).is_err());
         assert!(s.take_warnings().is_empty());
@@ -9187,6 +9204,57 @@ mod tests {
         let evil = format!("../../../{}/victim", outside.0.file_name().unwrap().to_string_lossy());
         s.purge_many(&[evil, "..".into(), "".into()]).unwrap();
         assert!(outside.0.join("victim.xml").fs_is_file() && s.trash_dir().fs_is_dir());
+    }
+
+    /// Deleted here, restored on another device (#905): the trashed copy left here has no record, so the copy
+    /// is in no 回收站 and 清空回收站 leaves it. It does not keep its page out: the page goes there again.
+    #[test]
+    fn a_trashed_copy_left_with_no_record_does_not_keep_its_page_out_of_the_trash() {
+        let lib = Lib::new("trash-leftover");
+        let mut a = Store::open_as(lib.0.to_path_buf(), &library_key(&lib.0), dev("aaaa")).unwrap();
+        let x = a.create_from(&doc("甲")).unwrap();
+        let mut b = Store::open_as(lib.0.to_path_buf(), &library_key(&lib.0), dev("bbbb")).unwrap();
+        b.list();
+        a.delete(&x, None).unwrap();
+        let (left, kept) = (a.trash_path(&x), lib.0.join("kept.xml"));
+        // Restored on the other device: this device's disk keeps its trashed copy, with the record gone.
+        crate::vfs::copy(&left, &kept).unwrap();
+        b.restore(&x).unwrap();
+        crate::vfs::rename(&kept, &left).unwrap();
+        let listed: Vec<String> = a.list_trash().into_iter().map(|t| t.id).collect();
+        assert!(listed.iter().all(|id| id != &x), "with no record, in no 回收站");
+        a.purge_many(&listed).unwrap();
+        assert!(left.fs_exists(), "and 清空回收站 leaves it: nothing lists it");
+        assert!(a.list().iter().any(|e| e.id == x));
+        a.save(&x, &doc("乙")).unwrap();
+        a.delete(&x, None).unwrap();
+        assert!(a.list_trash().iter().any(|e| e.id == x), "in the 回收站 again");
+        a.restore(&x).unwrap();
+        assert_eq!(a.load(&x).unwrap().title.text, "乙", "the copy of this deletion, not the leftover");
+    }
+
+    /// The same for a folder, and for the page that went with it: both leftovers are in the way (#905).
+    #[test]
+    fn a_trashed_folder_left_with_no_record_does_not_keep_it_out_of_the_trash() {
+        let lib = Lib::new("trash-leftover-folder");
+        let mut a = Store::open_as(lib.0.to_path_buf(), &library_key(&lib.0), dev("aaaa")).unwrap();
+        let f = a.create_folder("夹", None).unwrap();
+        let x = a.create_from_in(&doc("甲"), Some(&f)).unwrap();
+        let mut b = Store::open_as(lib.0.to_path_buf(), &library_key(&lib.0), dev("bbbb")).unwrap();
+        b.list();
+        a.delete(&f, None).unwrap();
+        let (dir, file) = (a.trash_path(&f), a.trash_path(&x));
+        let kept = lib.0.join("kept.xml");
+        // Restored on the other device: this device's disk keeps both, with the record gone.
+        crate::vfs::copy(&file, &kept).unwrap();
+        b.restore(&f).unwrap();
+        crate::vfs::rename(&kept, &file).unwrap();
+        crate::vfs::create_dir_all(&dir).unwrap();
+        assert!(a.list_trash().is_empty());
+        a.delete(&f, None).unwrap();
+        assert_eq!(a.list_trash().len(), 1, "one row: the folder, with what went with it");
+        a.restore(&f).unwrap();
+        assert!(a.abs("夹/甲.xml").fs_is_file());
     }
 
     /// A move's plan that leads anywhere a move never writes (out of the library, through a
